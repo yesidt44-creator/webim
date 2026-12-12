@@ -1,61 +1,39 @@
-import { type NextRequest, NextResponse } from "next/server";
+import { NextResponse } from "next/server";
 
-/**
- * Next.js 16 proxy (reemplaza middleware.ts).
- * Genera un nonce criptográfico único por request y lo inyecta en:
- *   - El header Content-Security-Policy de la RESPUESTA (el navegador lo aplica)
- *   - El header x-nonce de la SOLICITUD (los Server Components lo leen vía headers())
- *
- * Next.js lee el nonce del CSP header y lo aplica automáticamente a todos sus
- * scripts de hidratación (framework bundles, page scripts, etc.).
- * Los scripts que nosotros creamos (JSON-LD, Clarity) reciben el nonce como prop.
- */
-export function proxy(request: NextRequest) {
-  const nonce = Buffer.from(crypto.randomUUID()).toString("base64");
-  const isDev = process.env.NODE_ENV === "development";
+// Sitio fuera de línea: todas las direcciones responden con este aviso.
+// Para volver a publicar el sitio basta con revertir este commit.
+const aviso = `<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Sitio fuera de línea</title>
+<style>
+body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0a0f18;color:#cbd5e1;font-family:system-ui,sans-serif;text-align:center}
+main{max-width:32rem;padding:1.5rem}
+h1{color:#fff;font-size:1.5rem}
+a{color:#60a5fa}
+</style>
+</head>
+<body>
+<main>
+<h1>IMELECTRIC S.A.S. en liquidación</h1>
+<p>Este sitio se encuentra fuera de línea. La sociedad no está operando.</p>
+<p>Para asuntos de la liquidación o de sus datos personales:<br>
+<a href="mailto:contacto@imelectric.es">contacto@imelectric.es</a></p>
+</main>
+</body>
+</html>`;
 
-  // Con 'strict-dynamic' los dominios en script-src se ignoran → solo el nonce importa.
-  // 'unsafe-eval' solo en desarrollo (React lo necesita para los stack traces en dev).
-  const cspHeader = [
-    "default-src 'none'",
-    `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${isDev ? " 'unsafe-eval'" : ""}`,
-    "style-src 'self' 'unsafe-inline'",
-    "font-src 'self'",
-    "img-src 'self' data: https:",
-    // GA4 y Clarity hacen fetch/XHR a estos dominios — connect-src los permite.
-    "connect-src 'self' https://www.google-analytics.com https://analytics.google.com https://region1.google-analytics.com https://*.clarity.ms",
-    "media-src 'self'",
-    "frame-src 'none'",
-    "object-src 'none'",
-    "base-uri 'self'",
-    "form-action 'self'",
-    "upgrade-insecure-requests",
-  ].join("; ");
-
-  // Propaga el nonce hacia los Server Components vía header de solicitud.
-  const requestHeaders = new Headers(request.headers);
-  requestHeaders.set("x-nonce", nonce);
-  requestHeaders.set("Content-Security-Policy", cspHeader);
-
-  const response = NextResponse.next({
-    request: { headers: requestHeaders },
+export function proxy() {
+  return new NextResponse(aviso, {
+    status: 503,
+    headers: {
+      "Content-Type": "text/html; charset=utf-8",
+      "Cache-Control": "no-store",
+    },
   });
-  // Emite el CSP en la respuesta para que el navegador lo aplique.
-  response.headers.set("Content-Security-Policy", cspHeader);
-
-  return response;
 }
 
-export const config = {
-  matcher: [
-    {
-      // Aplica a todas las rutas excepto archivos estáticos, imágenes optimizadas y favicon.
-      // Excluye también prefetches para evitar crear nonces innecesarios en navegación interna.
-      source: "/((?!api|_next/static|_next/image|favicon.ico).*)",
-      missing: [
-        { type: "header", key: "next-router-prefetch" },
-        { type: "header", key: "purpose", value: "prefetch" },
-      ],
-    },
-  ],
-};
+export const config = { matcher: "/:path*" };
